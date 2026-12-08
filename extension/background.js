@@ -2,7 +2,7 @@
 import { api, normalizeUrl, titleFromUrl, debounce } from './lib/util.js';
 import { getState, update, getSyncConfig, getLocal, setLocal } from './lib/store.js';
 import { emptyState, newGroup, newDial, groupsSorted, settingsOf, patch, allLiveDials } from './lib/model.js';
-import { enqueueThumb, enqueueIcon, captureVisible, fetchPageTitle, generate } from './lib/thumbs.js';
+import { enqueueThumb, enqueueIcon, captureVisible, fetchPageTitle, generate, captureViaServer, screenshotServerConfig } from './lib/thumbs.js';
 import { putImage } from './lib/images.js';
 import { syncNow, getSyncStatus, listSnapshots, snapshotNow, cleanupServer, resetServerFromLocal, restoreSnapshot } from './lib/sync.js';
 
@@ -107,7 +107,7 @@ export async function addDial({ url, title, groupId, fromTab, parentId = null, m
   if (fromTab && fromTab.active && thumbMode === 'auto') {
     try {
       const hash = await putImage(await captureVisible(fromTab.windowId));
-      await update(s => { patch(s.dials[id], { thumb: { ...s.dials[id].thumb, image: hash, at: Date.now() } }); });
+      await update(s => { patch(s.dials[id], { thumb: { ...s.dials[id].thumb, image: hash, at: Date.now(), src: 'local', failed: false } }); });
       return id;
     } catch (e) { console.warn('visible capture failed', e); }
   }
@@ -126,14 +126,14 @@ api.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   const matches = allLiveDials(s).filter(d => d.type === 'link' && urlKey(d.url) === key);
   if (!matches.length) return;
   const st = settingsOf(s);
-  const stale = d => d.thumb?.mode === 'auto' && (!d.thumb.image || (st.thumbRefreshDays > 0 && Date.now() - (d.thumb.at || 0) > st.thumbRefreshDays * 864e5));
+  const stale = d => d.thumb?.mode === 'auto' && (!d.thumb.image || (st.replaceServerShots && d.thumb.src === 'server') || (st.thumbRefreshDays > 0 && Date.now() - (d.thumb.at || 0) > st.thumbRefreshDays * 864e5));
   if (st.captureOnVisit && tab.active && matches.some(stale)) {
     setTimeout(async () => {
       try {
         const [cur] = await api.tabs.query({ active: true, windowId: tab.windowId });
         if (!cur || cur.id !== tabId || urlKey(cur.url) !== key) return;
         const hash = await putImage(await captureVisible(tab.windowId));
-        await update(x => { for (const d of matches) if (x.dials[d.id] && stale(x.dials[d.id])) patch(x.dials[d.id], { thumb: { ...x.dials[d.id].thumb, image: hash, at: Date.now() } }); });
+        await update(x => { for (const d of matches) if (x.dials[d.id] && stale(x.dials[d.id])) patch(x.dials[d.id], { thumb: { ...x.dials[d.id].thumb, image: hash, at: Date.now(), src: 'local', failed: false } }); });
       } catch (e) { /* page not capturable */ }
     }, st.captureDelay);
   }
@@ -167,6 +167,19 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
         const t = await fetchPageTitle(d0.url);
         if (t) await update(s => { const d = s.dials[msg.id]; if (!d || d.title !== d0.title) return false; patch(d, { title: t }); });
         return { ok: true, title: t };
+      }
+      case 'testScreenshotServer': { // msg: { server, token } from the settings form (may be unsaved)
+        const st0 = settingsOf(await getState());
+        const t0 = Date.now();
+        const blob = await captureViaServer(msg.url || 'https://example.com/', { server: msg.server, token: msg.token, width: st0.captureWidth || 1280, height: st0.captureHeight || 800, delay: 500, thumbWidth: 480, blockAds: st0.screenshotBlockAds !== false, skipProbe: true });
+        const dataUrl = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+        return { ok: true, ms: Date.now() - t0, dataUrl, bytes: blob.size };
+      }
+      case 'recaptureAll': {
+        const s0 = await getState();
+        let n = 0;
+        for (const d of allLiveDials(s0)) if (d.type === 'link' && d.thumb?.mode === 'auto' && /^https?:/.test(d.url)) { enqueueThumb(d.id, 'auto'); n++; }
+        return { ok: true, n };
       }
       case 'visit': {
         await update(s => { const d = s.dials[msg.id]; if (!d) return false; patch(d, { visits: (d.visits || 0) + 1, lastVisit: Date.now() }); });
@@ -241,7 +254,7 @@ async function fillMissingThumbs() {
     for (const d of allLiveDials(s)) {
       const mode = d.thumb?.mode;
       if (d.type !== 'link' || d.thumb?.image || !['auto', 'logo'].includes(mode) || !/^https?:/.test(d.url)) continue;
-      if (globalThis.DD_ANDROID && mode === 'auto') continue;
+      if (globalThis.DD_ANDROID && mode === 'auto' && !(await screenshotServerConfig())) continue;
       if (now - (tried[d.id] || 0) < 12 * 3600e3) continue;
       tried[d.id] = now; changed = true;
       enqueueThumb(d.id);

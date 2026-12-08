@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.0
+- **Screenshots rendered on your server (Browserless v2).** Thumbnails are taken by a self-hosted Browserless server (preset to `http://192.168.1.71:3012`), then cached and synced to every device inside the encrypted image packs. Each page is rendered once. No capture windows open in the browser, and the **Android app can now make screenshots too**.
+- **Ads and cookie banners removed from screenshots:** Browserless's ad blocker, a list of ad and tracker hosts that aren't loaded, and CSS that hides common cookie-consent and ad banners. Servers that don't support these options still work.
+- Settings → Thumbnails → **Screenshot server**: address, optional token (kept per device), a **Test** button with a live preview, and **Re-capture all screenshots**.
+- When the server can't be reached (for example away from home), desktop browsers fall back to their own capture after a quick 4-second check, and skip the server for 5 minutes.
+- Optional: replace a server screenshot with your own view when you visit the page (useful for signed-in pages; off by default).
+
 ## 1.6.0
 - **Private sync format.** The server now holds one bundle file with all dials and settings, plus a few image packs with random names. It no longer holds a data file plus one file per image named after the image's hash. With end-to-end encryption, the server can't see URLs, titles or images, or tell which sites you use. Previously, hash-named image files could reveal a site, because a site's icon hashes the same for everyone.
 - **End-to-end encryption is on by default** for new sync setups. Turning it on later re-encrypts everything already on the server, including older snapshots, and deletes the unencrypted copies.

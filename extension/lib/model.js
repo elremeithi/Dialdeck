@@ -82,7 +82,11 @@ export const DEFAULT_SETTINGS = {
   thumbWidth: 560,
   thumbRefreshDays: 0,        // 0 = never auto-refresh
   useFaviconService: false,   // allow DuckDuckGo icon service as logo fallback
-  syncFavicons: true,         // fetch each dial's site icon once and sync it to all devices
+  syncFavicons: true,
+  screenshotServerOn: true,   // take screenshots with a Browserless v2 server (synced; token is per device)
+  screenshotServer: 'http://192.168.1.71:3012', // the owner's Browserless on the home network (private LAN address)
+  screenshotBlockAds: true,   // ask the server to block ads/trackers and hide cookie banners
+  replaceServerShots: false,  // replace server screenshots with your own view when you visit the page         // fetch each dial's site icon once and sync it to all devices
   customCss: '',
 };
 

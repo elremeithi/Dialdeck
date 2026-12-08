@@ -1,7 +1,7 @@
 // Settings drawer.
 import { api, fmtTime, escapeHtml } from '../lib/util.js';
 import { setSettings, groupsSorted, DEFAULT_SETTINGS, referencedImages } from '../lib/model.js';
-import { update, getSyncConfig, setSyncConfig, getLocal } from '../lib/store.js';
+import { update, getSyncConfig, setSyncConfig, getLocal, setLocal } from '../lib/store.js';
 import { putImage, listImages, deleteImage, imageMeta } from '../lib/images.js';
 import { testConnection, getSyncStatus } from '../lib/sync.js';
 import { app, h, $, $$, send, toast, seg, toggle, range, field, pickFile, confirmBox } from './core.js';
@@ -211,6 +211,8 @@ function thumbs(b) {
   put(b, 
     h('h3', {}, 'New dials'),
     field('Default thumbnail', seg([['auto', 'Screenshot'], ['logo', 'Site logo'], ['letter', 'Letter tile']], s.defaultThumbMode, live('defaultThumbMode'))),
+    h('h3', {}, 'Screenshot server (Browserless)'),
+    screenshotServerBox(),
     h('h3', {}, 'Screenshots'),
     toggle('Capture when I visit a dial\'s page', s.captureOnVisit, live('captureOnVisit'), 'Grabs a fresh screenshot of the visible tab when a dial without one (or with a stale one) is visited — no extra windows.'),
     range('Wait after page load', s.captureDelay, 0, 8000, 250, live('captureDelay'), v => (v / 1000).toFixed(2) + 's'),
@@ -230,6 +232,43 @@ function thumbs(b) {
   const info = h('p', { class: 'hint' });
   put(b, info);
   listImages().then(async keys => { let total = 0; for (const k of keys) total += (await imageMeta(k))?.size || 0; info.textContent = `${keys.length} images stored locally (${(total / 1048576).toFixed(1)} MB).`; });
+}
+
+// Screenshots rendered by a self-hosted Browserless v2 server, then cached and synced like any thumbnail.
+function screenshotServerBox() {
+  const s = app.settings;
+  const box = h('div', {});
+  const urlIn = h('input', { class: 'inp', value: s.screenshotServer || '', placeholder: 'http://SERVER-IP:3000', autocomplete: 'off' });
+  const tokIn = h('input', { class: 'inp', type: 'password', placeholder: 'Token (leave empty if your server has none)', autocomplete: 'off' });
+  getLocal('screenshotToken', '').then(t => { tokIn.value = t; });
+  const preview = h('div', { class: 'hint' });
+  const normal = v => { v = v.trim().replace(/\/+$/, ''); return v && !/^[a-z]+:\/\//i.test(v) ? 'http://' + v : v; };
+  urlIn.addEventListener('change', () => { urlIn.value = normal(urlIn.value); live('screenshotServer')(urlIn.value); });
+  tokIn.addEventListener('change', () => setLocal('screenshotToken', tokIn.value.trim()));
+  const test = h('button', { class: 'btn', onclick: async () => {
+    urlIn.value = normal(urlIn.value);
+    if (!urlIn.value) return toast('Enter the server address', { error: true });
+    test.disabled = true; preview.textContent = 'Taking a test screenshot of example.com…';
+    const r = await send({ cmd: 'testScreenshotServer', server: urlIn.value, token: tokIn.value.trim() });
+    test.disabled = false;
+    preview.innerHTML = '';
+    if (r?.ok) preview.append(h('div', {}, `Works — ${(r.ms / 1000).toFixed(1)} s, ${Math.round(r.bytes / 1024)} KB`), h('img', { src: r.dataUrl, alt: 'test screenshot', style: { width: '100%', maxWidth: '320px', borderRadius: '8px', marginTop: '6px', border: '1px solid var(--border)' } }));
+    else preview.append(h('div', { style: { color: 'var(--danger)' } }, 'Failed: ' + (r?.error || 'no answer')));
+  } }, 'Test');
+  put(box,
+    toggle('Take screenshots on the server', s.screenshotServerOn, v => live('screenshotServerOn')(v),
+      'Pages are rendered by your Browserless server instead of a capture window in the browser. Each screenshot is made once, cached and synced to all devices (encrypted), so the Android app gets them too.'),
+    field('Server address', urlIn, 'Browserless v2, e.g. <code>http://192.168.x.x:3000</code>. Synced to your devices; must be reachable from each of them.'),
+    field('Token', tokIn, 'Kept on this device only (not synced), like your sync password.'),
+    h('div', { class: 'row' }, test,
+      h('button', { class: 'btn', html: I.refresh, onclick: async () => { const r = await send({ cmd: 'recaptureAll' }); toast(`Re-capturing ${r?.n || 0} screenshots in the background…`); } }, 'Re-capture all screenshots')),
+    preview,
+    toggle('Block ads and cookie banners in screenshots', s.screenshotBlockAds !== false, live('screenshotBlockAds'),
+      'Uses Browserless\'s ad blocker, skips common ad/tracker hosts and hides cookie-consent and ad banners. Use “Re-capture all screenshots” to apply it to existing ones.'),
+    toggle('Replace server screenshots with my own view when I visit a page', s.replaceServerShots, live('replaceServerShots'),
+      'The server has none of your sign-ins, so signed-in pages show their logged-out view. With this on, visiting such a page replaces its screenshot with what you see.'),
+  );
+  return box;
 }
 
 async function cleanLocalImages() {
