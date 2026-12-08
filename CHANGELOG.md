@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.0
+- **Screenshots made on your server; your devices are the remote.** A new **DialDeck screenshot worker** (a small Docker container, `ghcr.io/elremeithi/dialdeck-worker`) runs next to Browserless on your server. Devices only *request* screenshots: adding a dial, or tapping Refresh screenshot / Re-capture all. The worker renders them with Browserless (ads blocked, already at thumbnail size) and syncs them back through Nextcloud. Phones away from home work, because no device needs to reach Browserless.
+- While a screenshot is pending, tiles and list rows show a small spinner and the app checks for it every 30 seconds. A **"Screenshot ready"** message confirms when it arrives, and the old image stays until the new one replaces it.
+- Pages that can't be captured are tried 3 times, then marked failed, so there's no endless spinner. Re-capture tries again.
+- Settings → Thumbnails → **Screenshots are made by**: the server worker (the default), Browserless called from this device (as in 1.7), or this browser. Shows whether the worker is running and what it has done.
+- The worker stores only an encrypted status file next to your data (counts, no URLs), and never logs URLs.
+
 ## 1.7.0
 - **Screenshots rendered on your server (Browserless v2).** Thumbnails are taken by a self-hosted Browserless server (preset to `http://192.168.1.71:3012`), then cached and synced to every device inside the encrypted image packs. Each page is rendered once. No capture windows open in the browser, and the **Android app can now make screenshots too**.
 - **Ads and cookie banners removed from screenshots:** Browserless's ad blocker, a list of ad and tracker hosts that aren't loaded, and CSS that hides common cookie-consent and ad banners. Servers that don't support these options still work.

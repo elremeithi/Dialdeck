@@ -1,0 +1,20 @@
+# DialDeck screenshot worker next to Browserless. Fill in the values, then: docker compose up -d
+services:
+  dialdeck-worker:
+    image: ghcr.io/elremeithi/dialdeck-worker:latest   # or build: { context: ../.., dockerfile: server/worker/Dockerfile }
+    container_name: dialdeck-worker
+    restart: unless-stopped
+    environment:
+      DAV_URL: https://cloud.example.com/remote.php/dav/files/YOUR_USER/
+      DAV_USER: YOUR_USER
+      DAV_FOLDER: DialDeck
+      BROWSERLESS_URL: http://192.168.1.71:3012
+      POLL_SECONDS: "30"
+      # secrets: put them in files next to this compose file (not in git)
+      DAV_PASSWORD_FILE: /run/secrets/dav_password
+      PASSPHRASE_FILE: /run/secrets/passphrase
+      # BROWSERLESS_TOKEN_FILE: /run/secrets/browserless_token
+    secrets: [dav_password, passphrase]
+secrets:
+  dav_password: { file: ./dav_password.txt }      # your Nextcloud app password
+  passphrase: { file: ./passphrase.txt }          # your DialDeck encryption passphrase

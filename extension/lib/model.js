@@ -83,7 +83,9 @@ export const DEFAULT_SETTINGS = {
   thumbRefreshDays: 0,        // 0 = never auto-refresh
   useFaviconService: false,   // allow DuckDuckGo icon service as logo fallback
   syncFavicons: true,
-  screenshotServerOn: true,   // take screenshots with a Browserless v2 server (synced; token is per device)
+  screenshotMode: 'worker',   // worker: the DialDeck server worker renders (devices only request) |
+                              // direct: this device calls Browserless | browser: this browser captures
+  screenshotServerOn: true,   // (1.7) used when screenshotMode is 'direct'
   screenshotServer: 'http://192.168.1.71:3012', // the owner's Browserless on the home network (private LAN address)
   screenshotBlockAds: true,   // ask the server to block ads/trackers and hide cookie banners
   replaceServerShots: false,  // replace server screenshots with your own view when you visit the page         // fetch each dial's site icon once and sync it to all devices

@@ -289,6 +289,20 @@ function route() {
   else if (hsh === '#welcome') welcome();
 }
 
+// The app is the remote: when screenshots requested from the server worker arrive, say so.
+function confirmServerShots(before, after) {
+  if (!before) return;
+  const done = Object.values(after.dials).filter(d => {
+    const b = before.dials[d.id];
+    if (!b || d.deleted || d.thumb?.src !== 'server' || !d.thumb?.image) return false;
+    const waited = !b.thumb?.image || (b.thumb?.request || 0) > (b.thumb?.at || 0);
+    return waited && (d.thumb.at || 0) > (b.thumb?.at || 0);
+  });
+  if (done.length) toast(done.length === 1 ? `Screenshot ready: ${done[0].title || 'dial'}` : `${done.length} screenshots ready from the server`);
+  const failed = Object.values(after.dials).filter(d => d.thumb?.failed && !before.dials[d.id]?.thumb?.failed && d.thumb?.src === 'server');
+  if (failed.length) toast(`The server couldn't capture ${failed.length === 1 ? (failed[0].title || 'a page') : failed.length + ' pages'}`, { error: true });
+}
+
 // ---------- boot ----------
 async function init() {
   setState(await getState());
@@ -298,7 +312,7 @@ async function init() {
   document.body.classList.remove('loading');
   if (app.settings.newTabFocus === 'search') $('#q').focus();
 
-  onStateChange(debounce(s => { setState(s); render(); }, 30));
+  onStateChange(debounce(s => { const before = app.state; setState(s); render(); confirmServerShots(before, s); }, 30));
   api.storage.onChanged.addListener((ch, area) => { if (area === 'local' && (ch.syncStatus || ch.syncConfig)) paintSync(); });
   paintSync();
 

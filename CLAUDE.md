@@ -18,8 +18,9 @@ releases through the API, so `.github/workflows/release.yml` does it on push:
 
 ## Layout
 - `extension/` the browser extension (shared UI code, also packaged into the Android app)
+- `server/worker/` screenshot worker (Docker, ghcr.io/<owner>/dialdeck-worker, published by release.yml): reuses `extension/lib`
 - `android/` WebView app + native bridge; `android/www/android-shim.js` emulates the extension APIs
-- `test/` unit tests, desktop e2e (`test/e2e.mjs`), sync-format migration (`test/migration.mjs`), screenshot server (`test/browserless.mjs`), Android web-layer and HTTP-client tests
+- `test/` unit tests, desktop e2e (`test/e2e.mjs`), sync-format migration (`test/migration.mjs`), screenshot server (`test/browserless.mjs`), server worker (`test/worker.mjs`), Android web-layer and HTTP-client tests
 
 ## Privacy rule for sync
 The server must never see URLs, titles, group names or image hashes. Everything goes into the

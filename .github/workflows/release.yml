@@ -110,3 +110,30 @@ jobs:
           gh release create "$TAG" "${FILES[@]}" SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "DialDeck $V" --notes-file notes.md --latest
           echo "Published $TAG with: ${FILES[*]}"
+
+  # Docker image for the screenshot worker (server/worker), for Unraid / docker compose.
+  worker-image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and push ghcr.io/<owner>/dialdeck-worker
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          V=$(jq -r .version extension/manifest.base.json)
+          IMG="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dialdeck-worker"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          if docker manifest inspect "$IMG:$V" >/dev/null 2>&1; then echo "$IMG:$V already published"; exit 0; fi
+          docker build -f server/worker/Dockerfile \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.description=DialDeck screenshot worker" \
+            --label "org.opencontainers.image.version=$V" \
+            -t "$IMG:$V" -t "$IMG:latest" .
+          docker push "$IMG:$V"
+          docker push "$IMG:latest"
+          echo "Published $IMG:$V and :latest"

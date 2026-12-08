@@ -164,6 +164,7 @@
       const t = setTimeout(() => { fire(); if (period) timers.set(name, setInterval(fire, period)); }, delay);
       timers.set(name, t);
     },
+    get: async name => (timers.has(name) ? { name } : undefined),
     clear: async name => { const t = timers.get(name); if (t) { clearTimeout(t); clearInterval(t); timers.delete(name); } return true; },
     onAlarm,
   };

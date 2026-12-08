@@ -4,6 +4,7 @@ import { api, sleep, IS_FIREFOX, hostOf, sha256Hex } from './util.js';
 import { putImage } from './images.js';
 import { update, getState, getLocal } from './store.js';
 import { patch, settingsOf } from './model.js';
+import { requestScreenshot, serverBase } from './shots.js';
 
 // fetch with timeout so one slow site never blocks the queue
 async function fetchT(url, opts = {}, ms = 12000) {
@@ -122,20 +123,13 @@ export async function captureUrl(url, opts = {}) {
 // POST <server>/chromium/screenshot?token=… (older images: /screenshot) with a JSON body; returns the image.
 // Renders on your server: no capture window in the browser, and works from the Android app too.
 // Note: it has none of your browser's cookies, so signed-in pages show their logged-out view.
+export const screenshotMode = st => (st.screenshotMode === 'browser' || st.screenshotMode === 'direct' || st.screenshotMode === 'worker') ? st.screenshotMode : 'worker';
+
 export async function screenshotServerConfig() {
   const st = settingsOf(await getState());
-  if (!st.screenshotServerOn || !st.screenshotServer) return null;
+  if (screenshotMode(st) !== 'direct' || !st.screenshotServerOn || !st.screenshotServer) return null;
   return { server: st.screenshotServer, token: await getLocal('screenshotToken', ''), width: st.captureWidth || 1280, height: st.captureHeight || 800, delay: st.captureDelay ?? 1500, thumbWidth: st.thumbWidth || 560, blockAds: st.screenshotBlockAds !== false };
 }
-
-// Ad / tracker hosts never loaded for screenshots, and CSS hiding cookie-consent and ad banners.
-const AD_PATTERNS = ['doubleclick\\.net', 'googlesyndication\\.com', 'googleadservices\\.com', 'adservice\\.google\\.', 'googletagservices\\.com',
-  'amazon-adsystem\\.com', 'taboola\\.com', 'outbrain\\.com', 'criteo\\.(com|net)', 'adnxs\\.com', 'pubmatic\\.com', 'rubiconproject\\.com',
-  'adsrvr\\.org', 'moatads\\.com', 'scorecardresearch\\.com', 'quantserve\\.com', 'media\\.net', 'teads\\.tv', 'smartadserver\\.com', 'yieldmo\\.com', 'zedo\\.com'];
-const HIDE_CSS = `#onetrust-consent-sdk,#onetrust-banner-sdk,#CybotCookiebotDialog,.fc-consent-root,.qc-cmp2-container,[id^="sp_message_container"],
-#usercentrics-root,#didomi-host,.cc-window,.cookie-banner,#cookie-banner,[id*="cookie-consent" i],[class*="cookie-consent" i],[class*="cookieconsent" i],
-[id^="google_ads"],[id^="div-gpt-ad"],.adsbygoogle,ins.adsbygoogle,[data-ad-slot],[class*="ad-container" i],[id*="ad-container" i]{display:none!important}
-html,body{overflow:auto!important}`;
 
 const reachable = new Map(); // server -> { ok, at }: skip an unreachable server (e.g. away from home) for 5 minutes
 async function serverUp(base) {
@@ -148,29 +142,10 @@ async function serverUp(base) {
 }
 
 export async function captureViaServer(url, { server, token, width = 1280, height = 800, delay = 1500, thumbWidth = 560, blockAds = true, skipProbe = false }) {
-  const base = String(server).trim().replace(/\/+$/, '').replace(/^(?![a-z]+:\/\/)/i, 'http://');
+  const base = serverBase(server);
   if (!skipProbe && !(await serverUp(base))) throw new Error(`Screenshot server ${base} is not reachable`);
-  const tok = token ? `token=${encodeURIComponent(token)}` : '';
-  const qs = extra => { const parts = [tok, extra].filter(Boolean); return parts.length ? '?' + parts.join('&') : ''; };
-  const full = { url, options: { type: 'jpeg', quality: 82, fullPage: false }, viewport: { width, height, deviceScaleFactor: 1 }, gotoOptions: { waitUntil: 'networkidle2', timeout: 30000 }, waitForTimeout: delay, bestAttempt: true };
-  const minimal = { url, options: { type: 'jpeg', quality: 82 }, viewport: { width, height } };
-  // Most capable request first; each fallback drops options an older/stricter server rejects (HTTP 400).
-  const attempts = blockAds
-    ? [{ q: qs('blockAds=true'), body: { ...full, rejectRequestPattern: AD_PATTERNS, addStyleTag: [{ content: HIDE_CSS }] } },
-       { q: qs('blockAds=true'), body: full }, { q: qs(''), body: full }, { q: qs(''), body: minimal }]
-    : [{ q: qs(''), body: full }, { q: qs(''), body: minimal }];
-  let lastErr;
-  for (const path of ['/chromium/screenshot', '/screenshot']) {
-    for (const { q, body } of attempts) {
-      const r = await fetchT(base + path + q, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'omit' }, 75000);
-      if (r.ok && /^image\//.test(r.headers.get('content-type') || '')) return resizeScreenshot(await r.blob(), thumbWidth);
-      const detail = (await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160);
-      lastErr = new Error(`Screenshot server: HTTP ${r.status}${r.status === 401 || r.status === 403 ? ' — check the token' : ''}${detail ? ': ' + detail : ''}`);
-      if (r.status === 404) break;          // try the other endpoint path
-      if (r.status !== 400) throw lastErr;  // 400 = option not supported: retry with a minimal request
-    }
-  }
-  throw lastErr;
+  const r = await requestScreenshot(fetch, url, { server: base, token, width, height, delay, blockAds });
+  return resizeScreenshot(await r.blob(), thumbWidth);
 }
 
 // Screenshot for a dial: the screenshot server when configured (falling back to the browser on
@@ -406,6 +381,26 @@ async function markFailed(dialId) {
   }).catch(() => {});
 }
 
+// Worker mode: flag the dial; the worker re-renders it and clears the flag by setting a newer thumb.at.
+export async function requestServerShot(dialIds) {
+  const ids = Array.isArray(dialIds) ? dialIds : [dialIds];
+  const t = Date.now();
+  await update(st => {
+    let n = 0;
+    for (const id of ids) {
+      const x = st.dials[id];
+      if (!x || x.deleted || x.type !== 'link' || x.thumb?.mode !== 'auto') continue;
+      patch(x, { thumb: { ...(x.thumb || {}), request: t, failed: false } }, t);
+      n++;
+    }
+    if (!n) return false;
+  });
+}
+
+// A dial waiting for the server worker: no screenshot yet, or a re-capture requested after the last one.
+export const awaitingServer = d => !d.deleted && d.type === 'link' && d.thumb?.mode === 'auto' && !d.thumb?.failed &&
+  /^https?:/i.test(d.url || '') && (!d.thumb?.image || (d.thumb?.request || 0) > (d.thumb?.at || 0));
+
 export async function generate(dialId, kind) {
   const s = await getState();
   const d = s.dials[dialId];
@@ -418,6 +413,10 @@ export async function generate(dialId, kind) {
     if (!logo) return markFailed(dialId);
     image = await putImage(logo.blob);
     bg = logo.bg; fit = 'contain';
+  } else if (mode === 'auto' && screenshotMode(settingsOf(s)) === 'worker') {
+    // The server worker renders it: ask (a new dial without an image is already a request) and wait for sync.
+    if (!d.thumb?.image && !d.thumb?.failed) return;
+    return requestServerShot(dialId);
   } else if (mode === 'auto') {
     // Android has no capture of its own: it uses the screenshot server, or a desktop browser does it after the next sync
     if (globalThis.DD_ANDROID && !(await screenshotServerConfig())) return markFailed(dialId);

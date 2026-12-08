@@ -59,6 +59,8 @@ try {
   await pa.waitForSelector('#grid .dial');
   let s = await state(pa);
   assert(live(s).groups.length === 2, 'seeded 2 groups on install');
+  // this test covers screenshots captured by the browser itself (test/worker.mjs covers the server worker)
+  await pa.evaluate(() => chrome.storage.local.get('state').then(({ state }) => { state.settings.screenshotMode = 'browser'; state.settings._ts.screenshotMode = Date.now(); return chrome.storage.local.set({ state }); }));
   await pa.keyboard.press('Escape');
 
   // add a dial through the UI

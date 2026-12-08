@@ -55,6 +55,8 @@ try {
   await dp.waitForSelector('#grid .dial');
   const dstate = () => dp.evaluate(() => chrome.storage.local.get('state').then(r => r.state));
   const home = Object.values((await dstate()).groups).find(g => g.title === 'Home');
+  // this test covers the desktop capturing screenshots for the phone (test/worker.mjs covers the server worker)
+  await dp.evaluate(() => chrome.storage.local.get('state').then(({ state }) => { state.settings.screenshotMode = 'browser'; state.settings._ts.screenshotMode = Date.now(); return chrome.storage.local.set({ state }); }));
   for (const n of ['alpha', 'beta']) await dp.evaluate(([u, g]) => chrome.runtime.sendMessage({ cmd: 'addDial', url: u, groupId: g, mode: 'logo' }), [`http://localhost:8805/${n}`, home.id]);
   await waitFor(async () => Object.values((await dstate()).dials).filter(d => d.url.includes('8805') && d.thumb?.image).length === 2, 20000, 'desktop logos');
   await dp.evaluate(c => chrome.storage.local.set({ syncConfig: c }), SYNC);

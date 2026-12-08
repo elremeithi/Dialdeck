@@ -81,6 +81,9 @@ try {
   await p.keyboard.press('Escape');
   await p.click('#btn-settings');
   await p.click('#drawer .ptabs button:has-text("Thumbnails")');
+  assert(await p.isVisible('#drawer .seg button.on:has-text("DialDeck server worker")'), 'default mode: the DialDeck server worker');
+  await p.click('#drawer .seg button:has-text("Browserless, from this device")'); // this test covers direct mode
+  await p.waitForSelector('#drawer input[placeholder="http://SERVER-IP:3000"]');
   await p.fill('#drawer input[placeholder="http://SERVER-IP:3000"]', 'localhost:3013');
   await p.fill('#drawer input[placeholder^="Token"]', 'wrong');
   await p.click('#drawer button:has-text("Test")');
@@ -91,9 +94,8 @@ try {
   await p.click('#drawer button:has-text("Test")');
   await p.waitForSelector('#drawer .hint img[alt="test screenshot"]', { timeout: 45000 }).catch(async e => { console.log('HINT:', await p.textContent('#drawer .hint:has-text("Failed"), #drawer .hint:has-text("Taking")').catch(() => '?')); throw e; });
   assert(true, 'Test button shows a live preview from the server: ' + (await p.textContent('#drawer .hint:has(img)')).trim());
-  assert(await p.isChecked('#drawer label.switch:has-text("Take screenshots on the server") input'), 'screenshot server is on by default');
-  await waitFor(async () => (await dstate()).settings.screenshotServerOn !== false && (await dstate()).settings.screenshotServer === 'http://localhost:3013', 5000, 'settings saved');
-  assert(true, 'server address saved (normalised to http://localhost:3013) and switched on');
+  await waitFor(async () => (await dstate()).settings.screenshotMode === 'direct' && (await dstate()).settings.screenshotServer === 'http://localhost:3013', 5000, 'settings saved');
+  assert(true, 'direct mode selected; server address saved (normalised to http://localhost:3013)');
   await p.keyboard.press('Escape');
 
   // A new screenshot dial: rendered by the server, no capture window in the browser

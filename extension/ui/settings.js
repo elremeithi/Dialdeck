@@ -255,14 +255,37 @@ function screenshotServerBox() {
     if (r?.ok) preview.append(h('div', {}, `Works — ${(r.ms / 1000).toFixed(1)} s, ${Math.round(r.bytes / 1024)} KB`), h('img', { src: r.dataUrl, alt: 'test screenshot', style: { width: '100%', maxWidth: '320px', borderRadius: '8px', marginTop: '6px', border: '1px solid var(--border)' } }));
     else preview.append(h('div', { style: { color: 'var(--danger)' } }, 'Failed: ' + (r?.error || 'no answer')));
   } }, 'Test');
+  const mode = s.screenshotMode === 'browser' || s.screenshotMode === 'direct' ? s.screenshotMode : 'worker';
+  const status = h('div', { class: 'card hint' }, 'Checking the server worker…');
+  const recapture = h('button', { class: 'btn', html: I.refresh, onclick: async () => {
+    const r = await send({ cmd: 'recaptureAll' });
+    toast(r?.worker ? `Asked the server to re-capture ${r.n} screenshots: they arrive as it finishes` : `Re-capturing ${r?.n || 0} screenshots in the background…`);
+  } }, 'Re-capture all screenshots');
   put(box,
-    toggle('Take screenshots on the server', s.screenshotServerOn, v => live('screenshotServerOn')(v),
-      'Pages are rendered by your Browserless server instead of a capture window in the browser. Each screenshot is made once, cached and synced to all devices (encrypted), so the Android app gets them too.'),
+    field('Screenshots are made by', seg([['worker', 'DialDeck server worker'], ['direct', 'Browserless, from this device'], ['browser', 'This browser']], mode, v => { live('screenshotMode')(v); if (v === 'direct') live('screenshotServerOn')(true); setTimeout(refreshSettings, 50); }),
+      mode === 'worker' ? 'Your devices only <b>request</b> screenshots. The worker on your server renders them with Browserless and syncs them back, so a phone away from home works too. Set it up once: see “Screenshot worker” in the README.'
+        : mode === 'direct' ? 'This device calls Browserless itself, so it must be able to reach the server address.' : 'A window opens briefly in this browser to capture each page.'),
+  );
+  if (mode === 'worker') {
+    put(box, status, h('div', { class: 'row' }, recapture));
+    send({ cmd: 'workerStatus' }).then(r => {
+      const w = r?.status;
+      status.innerHTML = '';
+      if (!r?.ok) return status.append('Server worker status unavailable: ' + (r?.error || 'is sync set up?'));
+      if (!w) return status.append(h('b', {}, 'No server worker has run yet. '), 'Until it does, screenshots stay pending. Install it on your server (README: “Screenshot worker”).');
+      const ago = Date.now() - (w.seen || 0);
+      const fresh = ago < 10 * 60e3;
+      status.append(h('div', { class: 'status-line' }, h('span', { class: 'dot ' + (fresh ? 'ok' : 'error') }), h('b', {}, fresh ? 'Server worker running' : 'Server worker not seen recently'),
+        h('span', { style: { marginLeft: 'auto' } }, 'last seen ' + fmtTime(w.seen))),
+        h('div', {}, `${w.done || 0} screenshots made · ${w.failed || 0} failed · ${w.queue || 0} waiting${w.lastError ? ' · last error: ' + w.lastError : ''}`));
+    }).catch(() => { status.textContent = 'Server worker status unavailable.'; });
+  }
+  if (mode === 'direct') put(box,
     field('Server address', urlIn, 'Browserless v2, e.g. <code>http://192.168.x.x:3000</code>. Synced to your devices; must be reachable from each of them.'),
     field('Token', tokIn, 'Kept on this device only (not synced), like your sync password.'),
-    h('div', { class: 'row' }, test,
-      h('button', { class: 'btn', html: I.refresh, onclick: async () => { const r = await send({ cmd: 'recaptureAll' }); toast(`Re-capturing ${r?.n || 0} screenshots in the background…`); } }, 'Re-capture all screenshots')),
-    preview,
+    h('div', { class: 'row' }, test, recapture),
+    preview);
+  put(box,
     toggle('Block ads and cookie banners in screenshots', s.screenshotBlockAds !== false, live('screenshotBlockAds'),
       'Uses Browserless\'s ad blocker, skips common ad/tracker hosts and hides cookie-consent and ad banners. Use “Re-capture all screenshots” to apply it to existing ones.'),
     toggle('Replace server screenshots with my own view when I visit a page', s.replaceServerShots, live('replaceServerShots'),

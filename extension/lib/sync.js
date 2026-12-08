@@ -39,6 +39,7 @@ const paths = folder => ({
   snapshots: `${folder}/snapshots`,
   legacyData: `${folder}/data.json`,
   legacyImages: `${folder}/images`,
+  worker: `${folder}/worker.json`, // the server worker's status: encrypted, counts only (no URLs)
 });
 
 export async function getSyncStatus() {
@@ -369,6 +370,18 @@ async function maybeSnapshot(dav, P, cfg, bundleBytes, now) {
   const keep = Math.max(1, cfg.snapshotsKeep || 30);
   const files = (await dav.list(P.snapshots) || []).filter(e => /^\d{4}-\d{2}-\d{2}\.bundle$/.test(e.name)).sort((a, b) => b.name.localeCompare(a.name));
   for (const f of files.slice(keep)) await dav.delete(`${P.snapshots}/${f.name}`).catch(() => {});
+}
+
+// Status written by the DialDeck server worker (server/worker): when it last ran and what it did.
+export async function readWorkerStatus() {
+  const cfg = await getSyncConfig();
+  if (!cfg.enabled || !cfg.url) return null;
+  const dav = davFrom(cfg);
+  const P = paths(folderOf(cfg));
+  const r = await dav.get(P.worker);
+  if (r.status !== 200) return null;
+  const { key } = await loadKey(dav, P.folder, cfg, { create: false });
+  return JSON.parse(dec.decode(await decode(r.body, key)));
 }
 
 export async function listSnapshots() {

@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>dialdeck-worker</Name>
+  <Repository>ghcr.io/elremeithi/dialdeck-worker:latest</Repository>
+  <Registry>https://github.com/elremeithi/Dialdeck/pkgs/container/dialdeck-worker</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/elremeithi/Dialdeck</Support>
+  <Project>https://github.com/elremeithi/Dialdeck</Project>
+  <Overview>DialDeck screenshot worker: renders the screenshots your DialDeck devices request, using Browserless, and syncs them back through your Nextcloud. No ports needed.</Overview>
+  <Category>Tools:</Category>
+  <Config Name="Nextcloud WebDAV URL" Target="DAV_URL" Default="" Mode="" Description="https://YOUR-DOMAIN/remote.php/dav/files/YOUR_USER/ (same as in DialDeck's Sync settings)" Type="Variable" Display="always" Required="true" Mask="false"/>
+  <Config Name="Nextcloud user" Target="DAV_USER" Default="" Mode="" Description="" Type="Variable" Display="always" Required="true" Mask="false"/>
+  <Config Name="Nextcloud app password" Target="DAV_PASSWORD" Default="" Mode="" Description="An app password (Personal settings, Security)" Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="DialDeck folder" Target="DAV_FOLDER" Default="DialDeck" Mode="" Description="Same folder as in DialDeck's Sync settings" Type="Variable" Display="always" Required="true" Mask="false">DialDeck</Config>
+  <Config Name="Encryption passphrase" Target="PASSPHRASE" Default="" Mode="" Description="Your DialDeck end-to-end encryption passphrase" Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Browserless URL" Target="BROWSERLESS_URL" Default="http://192.168.1.71:3012" Mode="" Description="Your Browserless v2 container" Type="Variable" Display="always" Required="true" Mask="false">http://192.168.1.71:3012</Config>
+  <Config Name="Browserless token" Target="BROWSERLESS_TOKEN" Default="" Mode="" Description="Only if Browserless has a TOKEN set" Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Check every (seconds)" Target="POLL_SECONDS" Default="30" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">30</Config>
+</Container>

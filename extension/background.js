@@ -2,7 +2,8 @@
 import { api, normalizeUrl, titleFromUrl, debounce } from './lib/util.js';
 import { getState, update, getSyncConfig, getLocal, setLocal } from './lib/store.js';
 import { emptyState, newGroup, newDial, groupsSorted, settingsOf, patch, allLiveDials } from './lib/model.js';
-import { enqueueThumb, enqueueIcon, captureVisible, fetchPageTitle, generate, captureViaServer, screenshotServerConfig } from './lib/thumbs.js';
+import { enqueueThumb, enqueueIcon, captureVisible, fetchPageTitle, generate, captureViaServer, screenshotServerConfig, screenshotMode, requestServerShot, awaitingServer } from './lib/thumbs.js';
+import { readWorkerStatus } from './lib/sync.js';
 import { putImage } from './lib/images.js';
 import { syncNow, getSyncStatus, listSnapshots, snapshotNow, cleanupServer, resetServerFromLocal, restoreSnapshot } from './lib/sync.js';
 
@@ -126,7 +127,8 @@ api.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   const matches = allLiveDials(s).filter(d => d.type === 'link' && urlKey(d.url) === key);
   if (!matches.length) return;
   const st = settingsOf(s);
-  const stale = d => d.thumb?.mode === 'auto' && (!d.thumb.image || (st.replaceServerShots && d.thumb.src === 'server') || (st.thumbRefreshDays > 0 && Date.now() - (d.thumb.at || 0) > st.thumbRefreshDays * 864e5));
+  const workerMode = screenshotMode(st) === 'worker';
+  const stale = d => d.thumb?.mode === 'auto' && ((!d.thumb.image && !workerMode) || (st.replaceServerShots && d.thumb.src === 'server') || (st.thumbRefreshDays > 0 && Date.now() - (d.thumb.at || 0) > st.thumbRefreshDays * 864e5));
   if (st.captureOnVisit && tab.active && matches.some(stale)) {
     setTimeout(async () => {
       try {
@@ -175,8 +177,14 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
         const dataUrl = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
         return { ok: true, ms: Date.now() - t0, dataUrl, bytes: blob.size };
       }
+      case 'workerStatus': return { ok: true, status: await readWorkerStatus() };
       case 'recaptureAll': {
         const s0 = await getState();
+        if (screenshotMode(settingsOf(s0)) === 'worker') {
+          const ids = allLiveDials(s0).filter(d => d.type === 'link' && d.thumb?.mode === 'auto' && /^https?:/.test(d.url)).map(d => d.id);
+          await requestServerShot(ids);
+          return { ok: true, n: ids.length, worker: true };
+        }
         let n = 0;
         for (const d of allLiveDials(s0)) if (d.type === 'link' && d.thumb?.mode === 'auto' && /^https?:/.test(d.url)) { enqueueThumb(d.id, 'auto'); n++; }
         return { ok: true, n };
@@ -221,7 +229,24 @@ async function scheduleSync() {
   await updateBadge();
 }
 
-api.alarms.onAlarm.addListener(a => { if (a.name === SYNC_ALARM) syncNow().then(fillMissingThumbs, () => {}); });
+api.alarms.onAlarm.addListener(a => {
+  if (a.name === SYNC_ALARM) syncNow().then(fillMissingThumbs, () => {});
+  if (a.name === PENDING_ALARM) syncNow().then(checkPending, () => {});
+});
+
+// Worker mode: while dials wait for the server worker, sync every 30 s so its screenshots arrive
+// quickly; stop when none are waiting, or after 15 minutes without progress.
+const PENDING_ALARM = 'dialdeck-pending';
+async function checkPending() {
+  const s = await getState();
+  const st = settingsOf(s);
+  const cfg = await getSyncConfig();
+  const waiting = screenshotMode(st) === 'worker' && cfg.enabled ? allLiveDials(s).filter(awaitingServer) : [];
+  const newest = Math.max(0, ...waiting.map(d => Math.max(d.thumb?.request || 0, d.createdAt || 0)));
+  if (waiting.length && Date.now() - newest < 15 * 60e3) {
+    if (!(await api.alarms.get?.(PENDING_ALARM))) api.alarms.create(PENDING_ALARM, { periodInMinutes: 0.5, delayInMinutes: 0.5 });
+  } else await api.alarms.clear(PENDING_ALARM);
+}
 
 // Dials added on another device (e.g. the Android app, which can't take screenshots) arrive
 // without a thumbnail: make them here. Each dial is retried at most every 12 hours.
@@ -254,6 +279,7 @@ async function fillMissingThumbs() {
     for (const d of allLiveDials(s)) {
       const mode = d.thumb?.mode;
       if (d.type !== 'link' || d.thumb?.image || !['auto', 'logo'].includes(mode) || !/^https?:/.test(d.url)) continue;
+      if (mode === 'auto' && screenshotMode(settingsOf(s)) === 'worker') continue; // the server worker makes these
       if (globalThis.DD_ANDROID && mode === 'auto' && !(await screenshotServerConfig())) continue;
       if (now - (tried[d.id] || 0) < 12 * 3600e3) continue;
       tried[d.id] = now; changed = true;
@@ -268,7 +294,7 @@ async function fillMissingThumbs() {
 }
 
 // new / imported / synced dials pick up missing icons a few seconds after they appear
-const fillSoon = debounce(() => fillMissingThumbs(), 5000);
+const fillSoon = debounce(() => { fillMissingThumbs(); checkPending(); }, 5000);
 const pushSoon = debounce(() => syncNow().catch(() => {}), 4000);
 
 api.storage.onChanged.addListener((changes, area) => {

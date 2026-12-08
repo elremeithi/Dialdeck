@@ -31,7 +31,7 @@ DialDeck is a new-tab speed dial extension modelled on the Group Speed Dial work
 
 ## 1. Install the extension
 
-Ready-built packages are in the [`builds/`](builds/) folder: [`dialdeck-chrome-1.7.0.zip`](builds/dialdeck-chrome-1.7.0.zip) and [`dialdeck-firefox-1.7.0.xpi`](builds/dialdeck-firefox-1.7.0.xpi). On GitHub, open a file and click **Download raw file**. To build them yourself, run `node build.mjs`; the output goes to `dist/` and no npm install is needed.
+Ready-built packages are in the [`builds/`](builds/) folder: [`dialdeck-chrome-1.8.0.zip`](builds/dialdeck-chrome-1.8.0.zip) and [`dialdeck-firefox-1.8.0.xpi`](builds/dialdeck-firefox-1.8.0.xpi). On GitHub, open a file and click **Download raw file**. To build them yourself, run `node build.mjs`; the output goes to `dist/` and no npm install is needed.
 
 **Chrome / Edge / Brave / Vivaldi**
 1. Unzip `dialdeck-chrome-<version>.zip` somewhere permanent.
@@ -55,7 +55,7 @@ Firefox-based Android browsers, Waterfox included, can't replace the new tab pag
 - **Everything else:** groups, folders, per-tab List/Tiles layouts, the OLED theme, search and end-to-end-encrypted sync. Long-press a dial or tab (or tap ⋮) for the menu, including **Move earlier / Move later** for reordering.
 - **Thumbnails:** the phone fetches site logos itself. Screenshots for dials added on the phone are taken by your desktop browser after its next sync, then synced back.
 
-**Install:** download [`dialdeck-android-1.7.0.apk`](builds/dialdeck-android-1.7.0.apk) to the phone, open it, and allow installing from that source when Android asks. Then open DialDeck, go to Settings → Sync, and enter the same URL, app password and encryption passphrase as on your desktop.
+**Install:** download [`dialdeck-android-1.8.0.apk`](builds/dialdeck-android-1.8.0.apk) to the phone, open it, and allow installing from that source when Android asks. Then open DialDeck, go to Settings → Sync, and enter the same URL, app password and encryption passphrase as on your desktop.
 
 **Build it yourself:** run `android/build.sh`. It needs only Java 17+ and node; the minimal Android SDK is downloaded and checksum-verified on first run. The first build creates a signing key at `android/dialdeck-release.keystore` (plus `.pass`). **Keep both files:** Android only installs an update if it's signed with the same key. Both are git-ignored.
 
@@ -121,6 +121,36 @@ The importer detects groups and dials from the JSON structure, and turns any emb
 
 ---
 
+## Screenshot worker (server-side thumbnails)
+
+Your devices act as a remote. They request screenshots, and a small worker on your server renders them with **Browserless v2** and syncs them back through Nextcloud. Phones work from anywhere, because only the worker talks to Browserless.
+
+```
+phone / browser ──(request, via Nextcloud sync)──▶ DialDeck worker ──▶ Browserless (LAN)
+       ▲                                                │
+       └────────────(screenshot, via Nextcloud sync)────┘
+```
+
+**Unraid:** Docker → Add Container. Use the template `server/unraid/dialdeck-worker.xml` (or enter these fields by hand):
+
+| Field | Value |
+|---|---|
+| Repository | `ghcr.io/elremeithi/dialdeck-worker:latest` |
+| `DAV_URL` | the same WebDAV URL as in DialDeck's Sync settings |
+| `DAV_USER` / `DAV_PASSWORD` | your Nextcloud user and an **app password** |
+| `DAV_FOLDER` | `DialDeck` (same as in the app) |
+| `PASSPHRASE` | your DialDeck encryption passphrase |
+| `BROWSERLESS_URL` | `http://192.168.1.71:3012` |
+| `BROWSERLESS_TOKEN` | only if your Browserless has a `TOKEN` |
+
+No ports or volumes are needed. With docker compose, use `server/worker/docker-compose.yml`, which reads the secrets from files. To build the image yourself: `docker build -f server/worker/Dockerfile -t dialdeck-worker .` from the repository root.
+
+Then in DialDeck, open Settings → Thumbnails. "Screenshots are made by" should say **DialDeck server worker** (the default), and the status card should show the worker as running. **Re-capture all screenshots** asks the worker to redo every screenshot dial.
+
+**Privacy:** the worker needs your passphrase to read requests and write screenshots, so it can read your dials. It keeps the passphrase only in its container settings on your server. On Nextcloud, everything stays encrypted, including the worker's own `worker.json` status file, which holds counts only. The worker never logs URLs.
+
+**Note:** the first time GitHub publishes the image, it may be private. Make it public under the repo's **Packages → dialdeck-worker → Package settings → Change visibility**, or log Unraid in to `ghcr.io`.
+
 ## Releases and Firefox signing
 
 Every push to `main` with a new version number publishes a GitHub Release (`.github/workflows/release.yml`) with the Chrome, Firefox and Android builds and their checksums. The workflow also has Mozilla sign the Firefox build through the **unlisted** (self-distributed) channel: the add-on gets Mozilla's automated review and signature, but isn't listed on addons.mozilla.org.
@@ -141,6 +171,7 @@ node tools/dev-webdav.mjs 8765 ./.dav-data      # local WebDAV server (user test
 NODE_PATH=$(npm root -g) node test/e2e.mjs      # two Chromium profiles syncing via the dev server (needs Playwright)
 NODE_PATH=$(npm root -g) node test/migration.mjs # v1 server layout -> bundle migration, encryption turned on later
 NODE_PATH=$(npm root -g) node test/browserless.mjs # screenshot server: mock Browserless v2, ads, sync to phone, fallbacks
+NODE_PATH=$(npm root -g) node test/worker.mjs  # server worker: devices request, worker renders, results sync back
 python3 tools/make-icons.py extension/icons     # regenerate icons (needs Pillow)
 android/build.sh                                # Android app -> dist/dialdeck-android-<version>.apk
 test/android/run-http-test.sh                   # the app's native HTTP/WebDAV client, on a desktop JVM

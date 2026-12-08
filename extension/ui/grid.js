@@ -48,6 +48,9 @@ function rowEl(d, { showGroup } = {}) {
   if (showGroup) sub.push(app.state.groups[d.groupId]?.title || '');
   if (sub.length) txt.append(h('small', { class: 'u' }, sub.filter(Boolean).join(' · ')));
   a.append(txt);
+  const t = d.thumb || {};
+  if (!isFolder && t.mode === 'auto' && !t.failed && /^https?:/.test(d.url) && (!t.image || (t.request || 0) > (t.at || 0)) && st.screenshotMode !== 'browser')
+    a.append(h('div', { class: 'pending', title: 'Waiting for the screenshot server…' }));
   a.append(h('button', { class: 'menu-btn', title: 'Options', html: I.dots, onclick: e => { e.preventDefault(); e.stopPropagation(); dialMenu(d, e.clientX, e.clientY); } }));
   return a;
 }
@@ -112,6 +115,7 @@ function fillThumb(th, d) {
       if (u) img.src = u;
       else { img.remove(); letter(th, d); }
     });
+    if ((t.request || 0) > (t.at || 0) && !t.failed) th.append(h('div', { class: 'pending', title: 'Waiting for the screenshot server…' }));
   } else {
     letter(th, d);
     if ((t.mode === 'auto' || t.mode === 'logo') && !t.failed && /^https?:/.test(d.url)) th.append(h('div', { class: 'pending', title: 'Generating thumbnail…' }));
